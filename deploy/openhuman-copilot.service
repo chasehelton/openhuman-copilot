@@ -1,0 +1,37 @@
+[Unit]
+Description=OpenHuman → GitHub Copilot SDK adapter
+After=network-online.target
+Wants=network-online.target
+# If you want this gated on openhuman-core being up, uncomment:
+# After=openhuman-core.service
+# Requires=openhuman-core.service
+
+[Service]
+Type=simple
+User=openhuman
+Group=openhuman
+WorkingDirectory=/opt/openhuman-copilot
+EnvironmentFile=/etc/openhuman-copilot/openhuman-copilot.env
+ExecStart=/opt/openhuman-copilot/openhuman-copilot
+Restart=on-failure
+RestartSec=5
+# Send logs to the journal with structured fields preserved.
+StandardOutput=journal
+StandardError=journal
+
+# Hardening — relax if you embed/resolve copilot CLI outside these paths.
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=/var/lib/openhuman-copilot
+# Copilot SDK needs HOME for ~/.copilot/ auth state.
+Environment=HOME=/var/lib/openhuman-copilot
+
+# Resource limits (Pi-friendly defaults; tune for your hardware).
+MemoryHigh=512M
+MemoryMax=768M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

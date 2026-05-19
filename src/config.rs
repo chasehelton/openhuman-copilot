@@ -1,0 +1,111 @@
+//! Environment-driven configuration. See README for documentation.
+
+use std::collections::HashMap;
+use std::env;
+
+use anyhow::{Context, Result, anyhow};
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub bind: String,
+    pub api_key: String,
+    pub default_model: String,
+    /// Map of openhuman tier name → real Copilot model id.
+    pub model_aliases: HashMap<String, String>,
+    pub request_timeout_secs: u64,
+    /// Optional explicit path to the `copilot` binary. If `None`, the SDK's
+    /// resolver runs (`COPILOT_CLI_PATH` env → embedded CLI → `$PATH`).
+    pub copilot_cli_path: Option<String>,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let bind = env::var("OPENHUMAN_COPILOT_BIND").unwrap_or_else(|_| "127.0.0.1:9000".into());
+
+        let api_key = env::var("OPENHUMAN_COPILOT_API_KEY")
+            .context("OPENHUMAN_COPILOT_API_KEY is required (the static bearer the upstream openhuman-core uses)")?;
+        if api_key.len() < 16 {
+            return Err(anyhow!(
+                "OPENHUMAN_COPILOT_API_KEY is too short — use at least 16 chars"
+            ));
+        }
+
+        let default_model =
+            env::var("OPENHUMAN_COPILOT_DEFAULT_MODEL").unwrap_or_else(|_| "gpt-4o".into());
+
+        let aliases_str = env::var("OPENHUMAN_COPILOT_MODEL_ALIASES").unwrap_or_else(|_| {
+            // OpenHuman's stock tier names → reasonable Copilot model defaults.
+            "reasoning-v1=gpt-5,agentic-v1=claude-sonnet-4.5,coding-v1=gpt-5.3-codex,chat-v1=gpt-4o,hint:reasoning=gpt-5,hint:agentic=claude-sonnet-4.5,hint:coding=gpt-5.3-codex,hint:chat=gpt-4o".into()
+        });
+        let model_aliases = parse_aliases(&aliases_str)?;
+
+        let request_timeout_secs = env::var("OPENHUMAN_COPILOT_REQUEST_TIMEOUT_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(180);
+
+        let copilot_cli_path = env::var("COPILOT_CLI_PATH").ok().filter(|s| !s.is_empty());
+
+        Ok(Self {
+            bind,
+            api_key,
+            default_model,
+            model_aliases,
+            request_timeout_secs,
+            copilot_cli_path,
+        })
+    }
+
+    pub fn resolve_model<'a>(&'a self, requested: &'a str) -> &'a str {
+        if let Some(real) = self.model_aliases.get(requested) {
+            return real.as_str();
+        }
+        if requested.is_empty() {
+            return self.default_model.as_str();
+        }
+        requested
+    }
+}
+
+fn parse_aliases(s: &str) -> Result<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    for pair in s.split(',') {
+        let pair = pair.trim();
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = pair
+            .split_once('=')
+            .ok_or_else(|| anyhow!("bad alias entry (missing '='): {pair:?}"))?;
+        out.insert(k.trim().to_string(), v.trim().to_string());
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aliases_parse() {
+        let m = parse_aliases("a=b,c=d, e = f ").unwrap();
+        assert_eq!(m.get("a"), Some(&"b".to_string()));
+        assert_eq!(m.get("c"), Some(&"d".to_string()));
+        assert_eq!(m.get("e"), Some(&"f".to_string()));
+    }
+
+    #[test]
+    fn aliases_resolve() {
+        let cfg = Config {
+            bind: "127.0.0.1:9000".into(),
+            api_key: "0123456789abcdef".into(),
+            default_model: "gpt-4o".into(),
+            model_aliases: parse_aliases("reasoning-v1=gpt-5").unwrap(),
+            request_timeout_secs: 60,
+            copilot_cli_path: None,
+        };
+        assert_eq!(cfg.resolve_model("reasoning-v1"), "gpt-5");
+        assert_eq!(cfg.resolve_model("gpt-4o"), "gpt-4o");
+        assert_eq!(cfg.resolve_model(""), "gpt-4o");
+    }
+}

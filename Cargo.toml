@@ -1,0 +1,53 @@
+[package]
+name = "openhuman-copilot"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.0"
+description = "OpenAI-compatible adapter that routes openhuman-core's chat completions through the GitHub Copilot SDK."
+license = "MIT"
+repository = "https://github.com/chasehelton/openhuman-copilot"
+
+[features]
+default = []
+# Bundles a Copilot CLI binary into the produced executable for the target.
+# Requires COPILOT_CLI_VERSION env var to be set at build time (e.g. `0.1.5`).
+# Without this feature, the system PATH must contain a `copilot` binary, or
+# COPILOT_CLI_PATH must point at one.
+embedded-cli = ["github-copilot-sdk/embedded-cli"]
+
+[dependencies]
+# HTTP server + async runtime
+axum = { version = "0.8", features = ["macros", "json"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "cors"] }
+
+# Serde + types
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+uuid = { version = "1", features = ["v4"] }
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Async glue
+async-trait = "0.1"
+async-stream = "0.3"
+futures = "0.3"
+
+# GitHub Copilot SDK (Technical Preview — pinned to a specific commit).
+# Pre-1.0; expect breaking changes. We re-pin deliberately, not via SemVer.
+github-copilot-sdk = { git = "https://github.com/github/copilot-sdk", branch = "main" }
+
+# Optional time formatting for SSE compatibility
+time = { version = "0.3", features = ["formatting"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
