@@ -31,11 +31,14 @@ impl Config {
         }
 
         let default_model =
-            env::var("OPENHUMAN_COPILOT_DEFAULT_MODEL").unwrap_or_else(|_| "gpt-4o".into());
+            env::var("OPENHUMAN_COPILOT_DEFAULT_MODEL").unwrap_or_else(|_| "claude-sonnet-4.5".into());
 
         let aliases_str = env::var("OPENHUMAN_COPILOT_MODEL_ALIASES").unwrap_or_else(|_| {
-            // OpenHuman's stock tier names → reasonable Copilot model defaults.
-            "reasoning-v1=gpt-5,agentic-v1=claude-sonnet-4.5,coding-v1=gpt-5.3-codex,chat-v1=gpt-4o,hint:reasoning=gpt-5,hint:agentic=claude-sonnet-4.5,hint:coding=gpt-5.3-codex,hint:chat=gpt-4o".into()
+            // OpenHuman tier names → models that accept the Copilot CLI's
+            // default reasoning_effort. gpt-4o is intentionally avoided as
+            // the Copilot API rejects reasoning_effort for it; gpt-5 isn't
+            // available on every subscription tier.
+            "reasoning-v1=claude-opus-4.7,agentic-v1=claude-sonnet-4.5,coding-v1=claude-sonnet-4.5,chat-v1=claude-sonnet-4.5,hint:reasoning=claude-opus-4.7,hint:agentic=claude-sonnet-4.5,hint:coding=claude-sonnet-4.5,hint:chat=claude-sonnet-4.5".into()
         });
         let model_aliases = parse_aliases(&aliases_str)?;
 
@@ -99,13 +102,13 @@ mod tests {
         let cfg = Config {
             bind: "127.0.0.1:9000".into(),
             api_key: "0123456789abcdef".into(),
-            default_model: "gpt-4o".into(),
-            model_aliases: parse_aliases("reasoning-v1=gpt-5").unwrap(),
+            default_model: "claude-sonnet-4.5".into(),
+            model_aliases: parse_aliases("reasoning-v1=claude-opus-4.7").unwrap(),
             request_timeout_secs: 60,
             copilot_cli_path: None,
         };
-        assert_eq!(cfg.resolve_model("reasoning-v1"), "gpt-5");
+        assert_eq!(cfg.resolve_model("reasoning-v1"), "claude-opus-4.7");
         assert_eq!(cfg.resolve_model("gpt-4o"), "gpt-4o");
-        assert_eq!(cfg.resolve_model(""), "gpt-4o");
+        assert_eq!(cfg.resolve_model(""), "claude-sonnet-4.5");
     }
 }
