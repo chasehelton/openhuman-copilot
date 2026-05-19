@@ -71,7 +71,9 @@ async fn chat_completions(
     headers: HeaderMap,
     Json(req): Json<ChatCompletionRequest>,
 ) -> Result<axum::response::Response, AppError> {
-    check_auth(&headers, &state.cfg.api_key)?;
+    if let Some(expected) = state.cfg.api_key.as_deref() {
+        check_auth(&headers, expected)?;
+    }
 
     if req.messages.is_empty() {
         return Err(AppError::BadRequest("messages must not be empty".into()));

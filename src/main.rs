@@ -18,6 +18,7 @@ async fn main() -> anyhow::Result<()> {
         bind = %cfg.bind,
         default_model = %cfg.default_model,
         request_timeout_secs = cfg.request_timeout_secs,
+        auth_enabled = cfg.api_key.is_some(),
         "starting openhuman-copilot adapter"
     );
 

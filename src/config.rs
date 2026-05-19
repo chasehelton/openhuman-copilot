@@ -2,13 +2,15 @@
 
 use std::collections::HashMap;
 use std::env;
+use std::net::SocketAddr;
 
 use anyhow::{Context, Result, anyhow};
 
 #[derive(Debug, Clone)]
 pub struct Config {
     pub bind: String,
-    pub api_key: String,
+    /// `None` means auth is intentionally disabled (only allowed on loopback).
+    pub api_key: Option<String>,
     pub default_model: String,
     /// Map of openhuman tier name → real Copilot model id.
     pub model_aliases: HashMap<String, String>,
@@ -22,13 +24,37 @@ impl Config {
     pub fn from_env() -> Result<Self> {
         let bind = env::var("OPENHUMAN_COPILOT_BIND").unwrap_or_else(|_| "127.0.0.1:9000".into());
 
-        let api_key = env::var("OPENHUMAN_COPILOT_API_KEY")
-            .context("OPENHUMAN_COPILOT_API_KEY is required (the static bearer the upstream openhuman-core uses)")?;
-        if api_key.len() < 16 {
-            return Err(anyhow!(
-                "OPENHUMAN_COPILOT_API_KEY is too short — use at least 16 chars"
-            ));
-        }
+        let auth_mode = env::var("OPENHUMAN_COPILOT_AUTH").unwrap_or_else(|_| "bearer".into());
+        let api_key = match auth_mode.as_str() {
+            "bearer" | "" => {
+                let key = env::var("OPENHUMAN_COPILOT_API_KEY")
+                    .context("OPENHUMAN_COPILOT_API_KEY is required (unset OPENHUMAN_COPILOT_AUTH=disabled to skip auth on loopback)")?;
+                if key.len() < 16 {
+                    return Err(anyhow!(
+                        "OPENHUMAN_COPILOT_API_KEY is too short — use at least 16 chars"
+                    ));
+                }
+                Some(key)
+            }
+            "disabled" | "none" | "off" => {
+                // Refuse to disable auth unless we're bound to loopback. Anything
+                // else means we'd accept unauthenticated traffic over the network.
+                let parsed: SocketAddr = bind.parse().map_err(|e| {
+                    anyhow!("OPENHUMAN_COPILOT_BIND {bind:?} is not a valid socket addr: {e}")
+                })?;
+                if !parsed.ip().is_loopback() {
+                    return Err(anyhow!(
+                        "OPENHUMAN_COPILOT_AUTH=disabled is only allowed when bound to a loopback address; bind={bind}"
+                    ));
+                }
+                None
+            }
+            other => {
+                return Err(anyhow!(
+                    "OPENHUMAN_COPILOT_AUTH must be one of: bearer, disabled (got {other:?})"
+                ));
+            }
+        };
 
         let default_model =
             env::var("OPENHUMAN_COPILOT_DEFAULT_MODEL").unwrap_or_else(|_| "claude-sonnet-4.5".into());
@@ -101,7 +127,7 @@ mod tests {
     fn aliases_resolve() {
         let cfg = Config {
             bind: "127.0.0.1:9000".into(),
-            api_key: "0123456789abcdef".into(),
+            api_key: Some("0123456789abcdef".into()),
             default_model: "claude-sonnet-4.5".into(),
             model_aliases: parse_aliases("reasoning-v1=claude-opus-4.7").unwrap(),
             request_timeout_secs: 60,
